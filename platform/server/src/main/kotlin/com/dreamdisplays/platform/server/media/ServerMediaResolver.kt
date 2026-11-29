@@ -54,8 +54,10 @@ object ServerMediaResolver {
         val resolved: ResolvedMedia = registry.resolve(source)
         val prefs = StreamPreferences(
             maxHeight = maxHeight,
-            preferredAudioLanguage = lang.ifBlank { null },
             preferFps60 = false,
+            preferredAudioTrack = null,
+            preferredAudioLanguage = lang.ifBlank { null },
+            allowHdr = false,
         )
         val selected = selector.select(resolved.streams, prefs)
         val video: MediaStream = selected.videoStream
