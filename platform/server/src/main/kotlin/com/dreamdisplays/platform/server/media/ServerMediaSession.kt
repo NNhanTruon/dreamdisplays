@@ -98,8 +98,15 @@ class ServerMediaSession(
     @Volatile
     private var latestFrame: ServerVideoFrame? = null
 
+    private val framesEmittedCount = AtomicLong(0L)
+    private val audioChunksEmittedCount = AtomicLong(0L)
+
     @Volatile
     private var cachedStreams: ServerMediaResolver.ResolvedStreams? = null
+
+    fun framesEmitted(): Long = framesEmittedCount.get()
+    fun audioChunksEmitted(): Long = audioChunksEmittedCount.get()
+    fun latestFrameBytesSize(): Int = latestFrame?.frameData?.size ?: 0
 
     @Volatile
     private var lastTouchNanos: Long = System.nanoTime()
@@ -438,6 +445,7 @@ class ServerMediaSession(
                         frameData = jpeg,
                     )
                     latestFrame = packet
+                    framesEmittedCount.incrementAndGet()
                     broadcastToViewers(packet)
                     frameIndex++
                     anyFrame = true
@@ -481,6 +489,7 @@ class ServerMediaSession(
             val adpcm = ImaAdpcmCodec.encodeStereoS16LE(pcmBuf, filled)
             if (adpcm.isNotEmpty()) {
                 val tsMs = seekMs + chunkIndex * AUDIO_CHUNK_MS
+                audioChunksEmittedCount.incrementAndGet()
                 broadcastToViewers(
                     ServerAudioChunk(
                         id = displayId,

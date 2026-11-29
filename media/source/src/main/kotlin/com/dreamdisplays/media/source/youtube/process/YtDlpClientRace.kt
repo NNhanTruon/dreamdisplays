@@ -147,6 +147,13 @@ class YtDlpClientRace(private val cookies: YtCookieManager) {
         )
         val pb = ProcessBuilder(cmd)
         pb.redirectErrorStream(false)
+        if (!com.dreamdisplays.util.OsInfo.isWindows) {
+            runCatching {
+                val tmpDir = Path.of("dreamdisplays", "tmp").toAbsolutePath()
+                Files.createDirectories(tmpDir)
+                pb.environment()["TMPDIR"] = tmpDir.toString()
+            }
+        }
         val process = pb.start()
         onStarted(process)
         runCatching { process.outputStream.close() }

@@ -63,10 +63,9 @@ class YtCookieManager {
             args.add("--proxy")
             args.add(proxy)
         }
-        if (disabledByConfig()) return null
 
         val master = cookieFile
-        if (!Files.exists(master) && !unavailableThisSession) ensureMaterialized(master)
+        if (!Files.exists(master) && !disabledByConfig() && !unavailableThisSession) ensureMaterialized(master)
         if (Files.exists(master)) {
             val tempCopy = runCatching {
                 val target = Files.createTempFile(YtDlpBinary.bundledDir, "cookies-", ".txt")
@@ -77,12 +76,15 @@ class YtCookieManager {
             }.getOrNull()
             args.add("--cookies")
             args.add((tempCopy ?: master).toString())
-            runCatching {
-                val age = System.currentTimeMillis() - Files.getLastModifiedTime(master).toMillis()
-                if (age >= COOKIE_REFRESH_MS) refreshAsync()
+            if (!disabledByConfig()) {
+                runCatching {
+                    val age = System.currentTimeMillis() - Files.getLastModifiedTime(master).toMillis()
+                    if (age >= COOKIE_REFRESH_MS) refreshAsync()
+                }
             }
             return tempCopy
         }
+        if (disabledByConfig()) return null
         if (!unavailableThisSession) {
             resolveBrowser()?.let {
                 args.add("--cookies-from-browser")

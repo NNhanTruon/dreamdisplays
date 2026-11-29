@@ -232,6 +232,8 @@ data class MediaSection(
     val ffmpeg_threads: Int = 1,
     val mjpeg_quality: Int = 7,
     val idle_stop_seconds: Int = 10,
+    val youtube_cookies_file: String = "./plugins/DreamDisplays/cookies.txt",
+    val youtube_proxy: String = "",
 ) {
     enum class DecodingMode {
         CLIENT,
@@ -358,6 +360,8 @@ fun parseServerConfig(t: TomlTable?): ParsedServerConfig = ParsedServerConfig(
         ffmpeg_threads = t.intOr("media.ffmpeg_threads", 1).coerceIn(1, 4),
         mjpeg_quality = t.intOr("media.mjpeg_quality", 7).coerceIn(2, 20),
         idle_stop_seconds = t.intOr("media.idle_stop_seconds", 10).coerceIn(2, 120),
+        youtube_cookies_file = t?.getString("media.youtube_cookies_file") ?: "./plugins/DreamDisplays/cookies.txt",
+        youtube_proxy = t?.getString("media.youtube_proxy") ?: "",
     ),
 )
 

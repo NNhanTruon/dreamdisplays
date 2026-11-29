@@ -186,8 +186,16 @@ object YtDlpBinary {
         DreamCoroutines.clientIo.launch {
             runCatching {
                 logger.debug("Bundled yt-dlp is ${age / 86_400_000L} days old, running self-update...")
-                val p = ProcessBuilder(bundled.toString(), "-U", "--no-warnings")
-                    .redirectErrorStream(true).start()
+                val pb = ProcessBuilder(bundled.toString(), "-U", "--no-warnings")
+                    .redirectErrorStream(true)
+                if (!OsInfo.isWindows) {
+                    runCatching {
+                        val tmpDir = Path.of("dreamdisplays", "tmp").toAbsolutePath()
+                        Files.createDirectories(tmpDir)
+                        pb.environment()["TMPDIR"] = tmpDir.toString()
+                    }
+                }
+                val p = pb.start()
                 runCatching { p.outputStream.close() }
                 Processes.drainAsync(p.inputStream)
                 if (!p.waitFor(120, TimeUnit.SECONDS)) {

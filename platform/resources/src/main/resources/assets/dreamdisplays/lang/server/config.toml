@@ -31,6 +31,10 @@ ffmpeg_threads = 1
 mjpeg_quality = 7
 idle_stop_seconds = 10
 
+# Optional YouTube cookies (Netscape cookies.txt) and proxy for datacenter IPs blocked by YouTube bot check
+youtube_cookies_file = "./plugins/DreamDisplays/cookies.txt"
+youtube_proxy = ""
+
 [display]
 # Selection tool and base block
 # Slabs and stairs of base block are selectable too

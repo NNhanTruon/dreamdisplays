@@ -38,10 +38,13 @@ object ServerMediaManager {
 
     fun reload() {
         ServerFFmpegManager.init(PaperServer.config.media)
+        ServerMediaResolver.syncConfig()
         if (!ServerFFmpegManager.isReady) {
             shutdownAll("Server FFmpeg disabled after reload")
         }
     }
+
+    fun getSession(displayId: UUID): ServerMediaSession? = sessions[displayId]
 
     /** True when [url] should be decoded on the hosting server for clients supporting server streams. */
     fun shouldDecodeOnServer(url: String): Boolean {
