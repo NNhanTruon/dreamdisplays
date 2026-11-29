@@ -149,7 +149,7 @@ class YtDlpClientRace(private val cookies: YtCookieManager) {
         pb.redirectErrorStream(false)
         if (!com.dreamdisplays.util.OsInfo.isWindows) {
             runCatching {
-                val tmpDir = Path.of("dreamdisplays", "tmp").toAbsolutePath()
+                val tmpDir = java.nio.file.Path.of("dreamdisplays", "tmp").toAbsolutePath()
                 Files.createDirectories(tmpDir)
                 pb.environment()["TMPDIR"] = tmpDir.toString()
             }
