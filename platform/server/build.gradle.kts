@@ -220,6 +220,7 @@ dependencies {
 
     implementation(project(":core"))
     implementation(project(":util"))
+    implementation(project(":media:source"))
     implementation(libs.kotlinxSerializationProtobuf)
     implementation(libs.kotlinxSerializationJson)
     implementation(libs.kotlinxCoroutinesCore)

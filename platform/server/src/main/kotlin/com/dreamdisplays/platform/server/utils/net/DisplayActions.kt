@@ -12,6 +12,7 @@ import com.dreamdisplays.platform.server.datatypes.display.PaperDisplayData
 import com.dreamdisplays.platform.server.managers.ActionThrottle
 import com.dreamdisplays.platform.server.managers.DisplayManager
 import com.dreamdisplays.platform.server.managers.PlayerManager
+import com.dreamdisplays.platform.server.media.ServerMediaManager
 import com.dreamdisplays.platform.server.meta.Scheduler
 import com.dreamdisplays.platform.server.meta.Scheduler.runAsync
 import com.dreamdisplays.platform.server.meta.VersionState
@@ -103,7 +104,9 @@ object DisplayActions {
 
         runAsync { PaperServer.getInstance().storage.saveDisplay(displayData) }
         DisplayManager.broadcastUpdate(displayData)
-        TimelineManager.onVideoChanged(displayData)
+        val serverDecoded = ServerMediaManager.shouldDecodeOnServer(url)
+        TimelineManager.onVideoChanged(displayData, holdStart = !serverDecoded)
+        ServerMediaManager.onVideoChanged(displayData)
         ServerApiHost.current?.urlChanged(displayData)
     }
 
@@ -139,10 +142,21 @@ object DisplayActions {
         TimelineManager.onModeChanged(displayData, positionMs)
     }
 
-    /** Applies a playback intent (play / pause / seek / restart) to a `SYNCED` display's server clock. */
+    /** Applies a playback intent (play / pause / seek / restart) to a `SYNCED` display's server clock or a server-decoded `LOCAL` display. */
     fun playbackCommand(player: Player, displayId: UUID, action: PlaybackAction, positionMs: Long) {
         val displayData = DisplayManager.getDisplayData(displayId) as? PaperDisplayData ?: return
-        TimelineManager.onCommand(displayData, player.uniqueId, action, positionMs)
+        if (TimelineManager.onCommand(displayData, player.uniqueId, action, positionMs)) {
+            val resolvedPos = if (action == PlaybackAction.SEEK) TimelineManager.clampSeek(positionMs, displayData) else positionMs
+            ServerMediaManager.onPlaybackCommand(displayData, action, resolvedPos)
+            return
+        }
+        if (displayData.mode == PlaybackMode.LOCAL && ServerMediaManager.isServerDecodedDisplay(displayId)) {
+            val ctx = context(displayData, player)
+            val permitted = if (action == PlaybackAction.SEEK) PlaybackPermissions.canSeek(ctx) else PlaybackPermissions.canPlayPause(ctx)
+            if (permitted && DisplayManager.isPlayerInRange(player, displayData)) {
+                ServerMediaManager.onPlaybackCommand(displayData, action, positionMs)
+            }
+        }
     }
 
     /** Starts a watch-party session with [player] as host. */

@@ -15,6 +15,7 @@ import com.dreamdisplays.api.media.model.DreamMediaException
 import com.dreamdisplays.api.media.model.VideoQuality
 import com.dreamdisplays.api.media.audio.AcousticEnvironment
 import com.dreamdisplays.api.media.audio.AcousticQuality
+import com.dreamdisplays.api.media.audio.AudioDspStage
 import com.dreamdisplays.api.media.audio.SourceAcousticState
 import com.dreamdisplays.api.media.audio.SourcePlane
 import com.dreamdisplays.core.services.keys.AudioAcousticsServices
@@ -395,9 +396,14 @@ class DisplayScreen(
     internal val timelineFollower = TimelineFollower(this)
 
     private val media = DisplayMediaController(this)
+    private val serverStream = ServerStreamSession(this)
     private val watchPartyController = WatchPartyController(this)
     private val frameUploader = DisplayFrameUploader(uuid)
     private val mediaPlayer: MediaPlayer? get() = media.player
+
+    /** True when the hosting server decodes this display's stream via portable FFmpeg. */
+    @Volatile
+    var serverDecoded: Boolean = false
 
     /** Warm-parked out of render distance: decoder + audio open, instant resume. */
     @Volatile
@@ -445,7 +451,11 @@ class DisplayScreen(
     private var lastPacketLang: String? = null
 
     /** True once the video is effectively playing: not awaiting the initial timeline and a frame has filled. */
-    val isVideoStarted: Boolean get() = !stillWaitingForInitialTimeline() && (hasEverRendered || mediaPlayer?.textureFilled() == true)
+    val isVideoStarted: Boolean
+        get() = !stillWaitingForInitialTimeline() && (
+            hasEverRendered ||
+                (if (serverDecoded) serverStream.hasFrame else mediaPlayer?.textureFilled() == true)
+            )
 
     private var publishedVideoStarted = false
 
@@ -486,13 +496,17 @@ class DisplayScreen(
     // Resume position, not the raw clock: while a replay -> live bridge is mid-flight this reports the live
     // edge instead of the replay playhead, so unloading then (rapid leave / return) never regresses the
     // saved / captured position by the replay lead. Identical to the clock in normal playback.
-    val currentTimeNanos: Long get() = mediaPlayer?.getResumePositionNanos() ?: 0L
+    val currentTimeNanos: Long
+        get() = if (serverDecoded) serverStream.currentPositionMs * 1_000_000L
+        else mediaPlayer?.getResumePositionNanos() ?: 0L
 
     /** True when the current stream is a live broadcast (no seekable duration). */
-    val isLive: Boolean get() = mediaPlayer?.isLive() == true
+    val isLive: Boolean get() = if (serverDecoded) serverStream.isLive else mediaPlayer?.isLive() == true
 
     /** Total duration of the current video in nanoseconds, or `0` if unknown / live. */
-    val mediaPlayerDurationNanos: Long get() = mediaPlayer?.getDuration() ?: 0L
+    val mediaPlayerDurationNanos: Long
+        get() = if (serverDecoded) serverStream.durationMs * 1_000_000L
+        else mediaPlayer?.getDuration() ?: 0L
 
     /** Raw stream URL for seek-bar scrub-preview frame extraction; null for live/unresolved. */
     val scrubPreviewRawUrl: String? get() = mediaPlayer?.capturedStreamRawUrl()
@@ -662,7 +676,10 @@ class DisplayScreen(
         scheduledAction = packet.scheduledAction
         owner = Minecraft.getInstance().player?.gameProfile?.id?.toString() == packet.ownerId.toString()
 
-        if (videoUrl != packet.url || lastPacketLang != packet.lang) {
+        val serverModeChanged = serverDecoded != packet.serverDecoded
+        serverDecoded = packet.serverDecoded
+
+        if (videoUrl != packet.url || lastPacketLang != packet.lang || serverModeChanged) {
             val previousUrl = videoUrl
             lastPacketLang = packet.lang
             if (clientUrlOverride && canSetVideoHere) return
@@ -744,7 +761,8 @@ class DisplayScreen(
     }
 
     /** True if the media player's playback clock is currently advancing. */
-    internal fun isClockRunning(): Boolean = mediaPlayer?.isClockRunning() == true
+    internal fun isClockRunning(): Boolean =
+        if (serverDecoded) serverStream.isClockRunning() else mediaPlayer?.isClockRunning() == true
 
     /** The current media/player generation, used by the sync controller to detect stale video swaps. */
     internal val mediaGeneration: Long get() = media.generationNow
@@ -805,8 +823,44 @@ class DisplayScreen(
 
     /** Uploads the latest decoded frame to the GPU texture(s). Called on the render thread once per frame. */
     fun fitTexture() {
+        if (serverDecoded) {
+            serverStream.uploadFrame(textureResource, onRendered)
+            return
+        }
         val mp = mediaPlayer ?: return
         frameUploader.upload(mp, textureResource, onRendered)
+    }
+
+    internal fun prepareServerStream(audioStage: AudioDspStage?, startPaused: Boolean) {
+        serverStream.prepare(audioStage)
+        serverStream.setPaused(startPaused)
+        applyEffectiveVolume()
+    }
+
+    internal fun stopServerStream() {
+        serverStream.stop()
+    }
+
+    internal fun onServerStreamStart(packet: ServerStreamStart) {
+        serverDecoded = true
+        serverStream.onStreamStart(packet)
+        applyEffectiveVolume()
+    }
+
+    internal fun onServerVideoFrame(packet: ServerVideoFrame) {
+        serverStream.onVideoFrame(packet)
+    }
+
+    internal fun onServerAudioChunk(packet: ServerAudioChunk) {
+        serverStream.onAudioChunk(packet)
+    }
+
+    internal fun onServerStreamStop(packet: ServerStreamStop) {
+        serverStream.onStreamStop(packet)
+    }
+
+    internal fun allocateExactRgbaTexture(pixelWidth: Int, pixelHeight: Int) {
+        textureResource.allocateExactRgba(pixelWidth, pixelHeight)
     }
 
     private val onRendered: () -> Unit = ::markRendered
@@ -836,6 +890,10 @@ class DisplayScreen(
 
     /** Passes [volume] directly to the media player without persisting to settings. */
     fun setVideoVolume(volume: Float) {
+        if (serverDecoded) {
+            serverStream.setVolume(volume)
+            return
+        }
         mediaPlayer?.setVolume(volume)
     }
 
@@ -923,7 +981,13 @@ class DisplayScreen(
         }
         if (this.paused == paused) return
         this.paused = paused
-        if (paused) mediaPlayer?.pause() else mediaPlayer?.play()
+        if (serverDecoded) {
+            serverStream.setPaused(paused)
+        } else if (paused) {
+            mediaPlayer?.pause()
+        } else {
+            mediaPlayer?.play()
+        }
         ClientSettingsStore.updateSettings(uuid, volume, quality, brightness, muted, paused)
         DisplayRegistry.recordScreen(this)
     }
@@ -943,6 +1007,9 @@ class DisplayScreen(
     private fun emitPlaybackIntent(action: PlaybackAction, positionMs: Long = currentTimeNanos / 1_000_000L) {
         when (effectiveMode) {
             PlaybackMode.SYNCED -> Initializer.sendPacket(PlaybackCommand(uuid, action.wire, positionMs))
+            PlaybackMode.LOCAL -> if (serverDecoded) {
+                Initializer.sendPacket(PlaybackCommand(uuid, action.wire, positionMs))
+            }
             PlaybackMode.WATCH_PARTY -> if (watchParty?.isHost == true)
                 Initializer.sendPacket(WatchPartyControl(uuid, action.toWatchPartyAction().wire, positionMs))
 
@@ -960,12 +1027,19 @@ class DisplayScreen(
     /** Seeks [seconds] seconds relative to the current playback position (negative = backward). */
     fun seekVideoRelative(seconds: Double) {
         if (!canSeekHere) return
+        if (serverDecoded) {
+            if (!canSeek()) return
+            val targetMs = ((currentTimeNanos / 1_000_000L) + (seconds * 1000.0).toLong()).coerceAtLeast(0L)
+            emitPlaybackIntent(PlaybackAction.SEEK, targetMs)
+            return
+        }
         val mp = mediaPlayer ?: return
         if (mp.canSeek()) mp.seekRelative(seconds)
     }
 
     /** Seeks to an absolute position [nanos] without firing the sync event (used for incoming sync packets). */
     internal fun seekVideoTo(nanos: Long) {
+        if (serverDecoded) return
         val mp = mediaPlayer ?: return
         if (mp.canSeek()) mp.seekTo(nanos, false)
     }
@@ -973,6 +1047,11 @@ class DisplayScreen(
     /** Seeks to [ms] and fires the seek event so [afterSeek] emits the intent upstream (Synced / WP host). */
     fun seekToMillis(ms: Long) {
         if (!canSeekHere) return
+        if (serverDecoded) {
+            if (!canSeek()) return
+            emitPlaybackIntent(PlaybackAction.SEEK, ms.coerceAtLeast(0L))
+            return
+        }
         val mp = mediaPlayer ?: return
         if (mp.canSeek()) mp.seekTo(ms * 1_000_000L, true)
     }
@@ -983,6 +1062,7 @@ class DisplayScreen(
         val currentPlayer = media.shutdown()
         popoutManager.unregister(currentPlayer)
         currentPlayer?.stop()
+        serverStream.stop()
 
         textureResource.releaseAsync()
         previewFrameCache?.closeAsync()
@@ -1033,7 +1113,7 @@ class DisplayScreen(
     fun createTexture() {
         hasEverRendered = false
         firstFrameNanos = 0L
-        textureResource.allocate(width, height, parseQualityOrDefault())
+        textureResource.allocate(width, height, parseQualityOrDefault(), forceRgba = serverDecoded)
     }
 
     /** Stages new-resolution texture; live frame renders until first new frame (render thread only). */
@@ -1091,7 +1171,7 @@ class DisplayScreen(
     /** Whether this display can be parked warm when it leaves render distance (Local VOD on the
      *  in-process-libav decoder), rather than torn down and rebuilt from a snapshot on return. */
     fun canWarmPark(): Boolean =
-        mode == PlaybackMode.LOCAL && watchParty == null && !isLive && mediaPlayer?.canPark() == true
+        !serverDecoded && mode == PlaybackMode.LOCAL && watchParty == null && !isLive && mediaPlayer?.canPark() == true
 
     /** Parks the display warm: stops rendering/advancing but keeps the decoder + audio open and frozen. */
     fun goDormant() {
@@ -1124,7 +1204,9 @@ class DisplayScreen(
     }
 
     /** Returns true if the media player is ready and the stream supports seeking. */
-    fun canSeek(): Boolean = mediaPlayer?.canSeek() == true
+    fun canSeek(): Boolean =
+        if (serverDecoded) !serverStream.isLive && serverStream.durationMs > 0L
+        else mediaPlayer?.canSeek() == true
 
     /** Runs [action] once the current media player is initialized; guards against stale generations. */
     fun waitForMFInit(action: () -> Unit) = media.whenInitialized(action)
@@ -1146,7 +1228,17 @@ class DisplayScreen(
     fun tick(pos: BlockPos) {
         val maxRadius = if (isPopoutActive) Double.MAX_VALUE else ClientStateManager.config.defaultDistance.toDouble()
         val distance = getDistanceToScreen(pos)
-        mediaPlayer?.tick(distance, maxRadius)
+        if (serverDecoded) {
+            val baseVol = if (muted || focusMuted) 0f else volume
+            val atten = if (ClientStateManager.config.audioAcoustics == AcousticQuality.OFF) {
+                (1.0 - (distance / maxRadius.coerceAtLeast(1.0))).coerceIn(0.0, 1.0).toFloat()
+            } else {
+                1.0f
+            }
+            serverStream.setVolume(baseVol * atten)
+        } else {
+            mediaPlayer?.tick(distance, maxRadius)
+        }
         restoreAudioTrackIfPending()
         restoreSubtitleTrackIfPending()
         publishStartedFlip()

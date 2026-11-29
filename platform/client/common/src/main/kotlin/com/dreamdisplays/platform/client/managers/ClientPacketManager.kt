@@ -56,6 +56,10 @@ object ClientPacketManager {
 
             is FullscreenState -> FullscreenController.handle(packet)
             is RemotePlaybackToggle -> DisplayRegistry.screens[packet.id]?.setPaused(packet.paused)
+            is ServerStreamStart -> DisplayRegistry.screens[packet.id]?.onServerStreamStart(packet)
+            is ServerVideoFrame -> DisplayRegistry.screens[packet.id]?.onServerVideoFrame(packet)
+            is ServerAudioChunk -> DisplayRegistry.screens[packet.id]?.onServerAudioChunk(packet)
+            is ServerStreamStop -> DisplayRegistry.screens[packet.id]?.onServerStreamStop(packet)
             is DisplayDelete -> handleDelete(packet)
             is ClearCache -> handleClearCache(packet)
             else -> logger.debug("Ignoring non-client-bound packet {}.", packet::class.simpleName)

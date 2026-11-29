@@ -70,14 +70,18 @@ object DisplayLifecycleManager {
             }
         }
 
-        DreamServices.registry.getOrNull(MediaServices.RESOLVER_REGISTRY)?.prefetch(MediaSource.from(packet.url))
+        if (packet.serverDecoded) {
+            // Skip client-side prefetch when the hosting server decodes this stream.
+        } else {
+            DreamServices.registry.getOrNull(MediaServices.RESOLVER_REGISTRY)?.prefetch(MediaSource.from(packet.url))
+        }
         DisplayRegistry.unloadedScreens.remove(packet.id)
 
         createScreen(
             packet.id, packet.ownerId, Vector3i(packet.x, packet.y, packet.z), facing,
             packet.width, packet.height, packet.url, packet.lang,
             mode, packet.qualityCap, DisplayRotation.fromQuarterTurns(packet.rotation),
-            currentDimensionKey(), packet.depth, packet.conforming,
+            currentDimensionKey(), packet.depth, packet.conforming, packet.serverDecoded,
         )
         DisplayRegistry.screens[packet.id]?.let {
             it.virtual = packet.virtual
@@ -111,13 +115,14 @@ object DisplayLifecycleManager {
         width: Int, height: Int, code: String, lang: String,
         mode: PlaybackMode, qualityCap: Int, rotation: DisplayRotation = DisplayRotation.NONE,
         dimensionKey: String = currentDimensionKey(),
-        depth: Int = 1, conforming: Boolean = false,
+        depth: Int = 1, conforming: Boolean = false, serverDecoded: Boolean = false,
     ) {
         val displayScreen = DisplayScreen(
             uuid, ownerUuid, pos.x(), pos.y(), pos.z(), facingUtil.toDisplayFacing(),
             width, height, mode, qualityCap, rotation, dimensionKey,
             depth.coerceAtLeast(1), conforming,
         )
+        displayScreen.serverDecoded = serverDecoded
 
         displayScreen.createTexture()
         DisplayRegistry.registerScreen(displayScreen)

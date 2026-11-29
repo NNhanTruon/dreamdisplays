@@ -131,6 +131,45 @@ class RoundTripTest {
     }
 
     @Test
+    fun serverStreamPacketsRoundTrip() {
+        roundTrip(
+            ServerStreamStart(
+                id = id,
+                sessionId = 42L,
+                width = 640,
+                height = 360,
+                fps = 15,
+                sampleRate = 44100,
+                channels = 2,
+                durationMs = 123_456L,
+                isLive = false,
+                title = "Demo Video",
+            )
+        )
+        roundTrip(
+            ServerVideoFrame(
+                id = id,
+                sessionId = 42L,
+                timestampMs = 1500L,
+                width = 640,
+                height = 360,
+                frameData = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x01, 0x02),
+            )
+        )
+        roundTrip(
+            ServerAudioChunk(
+                id = id,
+                sessionId = 42L,
+                timestampMs = 1500L,
+                audioData = byteArrayOf(10, 20, 30, 40),
+            )
+        )
+        roundTrip(ServerStreamStop(id = id, sessionId = 42L, reason = "ended"))
+        roundTrip(ClientHello(supportsServerStream = true))
+        roundTrip(DisplayInfo(id = id, serverDecoded = true))
+    }
+
+    @Test
     fun directionsMatchRegistry() {
         assertEquals(PacketDirection.CLIENT_TO_SERVER, PacketRegistry.directionOf(ClientHello()))
         assertEquals(PacketDirection.SERVER_TO_CLIENT, PacketRegistry.directionOf(ServerHello()))

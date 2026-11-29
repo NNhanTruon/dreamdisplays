@@ -41,6 +41,9 @@ class Config(private val plugin: PaperServer) {
     /** Config proxy (`BungeeCord` / `Velocity` network coordination) section. */
     lateinit var proxy: ProxySection; private set
 
+    /** Config media (host-side FFmpeg decoding) section. */
+    lateinit var media: MediaSection; private set
+
     /** Config messages. */
     val messages get() = langStore.messages
 
@@ -74,6 +77,7 @@ class Config(private val plugin: PaperServer) {
         storage = parsed.storage
         permissions = parsed.permissions
         proxy = parsed.proxy
+        media = parsed.media
     }
 
     /** Re-reads `config.toml`, re-extracts language files and refreshes the in-memory message map. */

@@ -40,8 +40,6 @@ internal class DisplayMediaController(private val screen: DisplayScreen) {
     fun load(videoUrl: String, lang: String, preservePausedState: Boolean) {
         if (videoUrl == "") return
 
-        DreamServices.registry.getOrNull(MediaServices.RESOLVER_REGISTRY)?.prefetch(MediaSource.from(videoUrl))
-
         val expected = generation.incrementAndGet()
         val oldPlayer = player
         player = null
@@ -49,11 +47,23 @@ internal class DisplayMediaController(private val screen: DisplayScreen) {
         screen.mediaError = null
         screen.timelineFollower.reset()
         oldPlayer?.stop()
+        screen.stopServerStream()
 
         screen.onVideoSwapped(videoUrl, lang)
         DisplayRegistry.recordScreen(screen)
         val shouldBePaused = preservePausedState && screen.paused
         val audioStage = DreamServices.registry.getOrNull(AudioAcousticsServices.ACOUSTICS)?.registerSource(screen.uuid)
+
+        if (screen.serverDecoded) {
+            screen.prepareServerStream(audioStage, shouldBePaused)
+            screen.prepareTextureDimensions()
+            videoStarted = true
+            Minecraft.getInstance().execute { screen.reloadTexture() }
+            return
+        }
+
+        DreamServices.registry.getOrNull(MediaServices.RESOLVER_REGISTRY)?.prefetch(MediaSource.from(videoUrl))
+
         val newPlayer = MediaPlayer(
             videoUrl, lang, DisplayPlaybackHost(screen), DreamPlaybackEnvironment,
             screen.takeReplayBootstrap(videoUrl), audioStage,

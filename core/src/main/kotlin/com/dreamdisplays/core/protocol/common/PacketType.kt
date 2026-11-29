@@ -16,7 +16,11 @@ import com.dreamdisplays.core.protocol.common.packets.RemotePlaybackToggle
 import com.dreamdisplays.core.protocol.common.packets.ReportDisplay
 import com.dreamdisplays.core.protocol.common.packets.ReportDuration
 import com.dreamdisplays.core.protocol.common.packets.RequestSync
+import com.dreamdisplays.core.protocol.common.packets.ServerAudioChunk
 import com.dreamdisplays.core.protocol.common.packets.ServerHello
+import com.dreamdisplays.core.protocol.common.packets.ServerStreamStart
+import com.dreamdisplays.core.protocol.common.packets.ServerStreamStop
+import com.dreamdisplays.core.protocol.common.packets.ServerVideoFrame
 import com.dreamdisplays.core.protocol.common.packets.SetDisplaysEnabled
 import com.dreamdisplays.core.protocol.common.packets.SetLocked
 import com.dreamdisplays.core.protocol.common.packets.SetMode
@@ -55,7 +59,11 @@ enum class PacketType(
     RADIUS_PREVIEW(19, RadiusPreview::class, PacketDirection.SERVER_TO_CLIENT),
     PIP_PIN(20, PipPin::class, PacketDirection.CLIENT_TO_SERVER),
     REPORT_DURATION(21, ReportDuration::class, PacketDirection.CLIENT_TO_SERVER),
-    REMOTE_PLAYBACK_TOGGLE(22, RemotePlaybackToggle::class, PacketDirection.SERVER_TO_CLIENT);
+    REMOTE_PLAYBACK_TOGGLE(22, RemotePlaybackToggle::class, PacketDirection.SERVER_TO_CLIENT),
+    SERVER_STREAM_START(23, ServerStreamStart::class, PacketDirection.SERVER_TO_CLIENT),
+    SERVER_VIDEO_FRAME(24, ServerVideoFrame::class, PacketDirection.SERVER_TO_CLIENT),
+    SERVER_AUDIO_CHUNK(25, ServerAudioChunk::class, PacketDirection.SERVER_TO_CLIENT),
+    SERVER_STREAM_STOP(26, ServerStreamStop::class, PacketDirection.SERVER_TO_CLIENT);
 
     companion object {
         private val byId = entries.associateBy { it.id }

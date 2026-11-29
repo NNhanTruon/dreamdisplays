@@ -221,6 +221,35 @@ data class ProxySection(
     val clock_sync_interval: Int = 5,
 )
 
+/** `[media]` section: host-side FFmpeg decoding & YouTube stream limits. */
+data class MediaSection(
+    val decoding_mode: String = "server_youtube",
+    val ffmpeg_executable: String = "./tools/ffmpeg/bin/ffmpeg",
+    val ffprobe_executable: String = "./tools/ffmpeg/bin/ffprobe",
+    val max_concurrent_streams: Int = 2,
+    val max_height: Int = 480,
+    val max_fps: Int = 15,
+    val ffmpeg_threads: Int = 1,
+    val mjpeg_quality: Int = 7,
+    val idle_stop_seconds: Int = 10,
+) {
+    enum class DecodingMode {
+        CLIENT,
+        SERVER_YOUTUBE,
+        SERVER_ALL;
+
+        companion object {
+            fun fromConfig(raw: String): DecodingMode = when (raw.trim().lowercase()) {
+                "client", "off", "false", "disabled" -> CLIENT
+                "server_all", "all" -> SERVER_ALL
+                else -> SERVER_YOUTUBE
+            }
+        }
+    }
+
+    val mode: DecodingMode get() = DecodingMode.fromConfig(decoding_mode)
+}
+
 /** Parsed result of a `config.toml`. */
 data class ParsedServerConfig(
     val language: LanguageSection,
@@ -228,6 +257,7 @@ data class ParsedServerConfig(
     val storage: StorageSection,
     val permissions: PermissionsSection,
     val proxy: ProxySection,
+    val media: MediaSection = MediaSection(),
 )
 
 /** Parses [t] into a [ParsedServerConfig], falling back to defaults for missing or malformed sections. */
@@ -317,6 +347,17 @@ fun parseServerConfig(t: TomlTable?): ParsedServerConfig = ParsedServerConfig(
     proxy = ProxySection(
         enabled = t?.getBoolean("proxy.enabled") ?: false,
         clock_sync_interval = t?.getLong("proxy.clock_sync_interval")?.toInt() ?: 5,
+    ),
+    media = MediaSection(
+        decoding_mode = t?.getString("media.decoding_mode") ?: "server_youtube",
+        ffmpeg_executable = t?.getString("media.ffmpeg_executable") ?: "./tools/ffmpeg/bin/ffmpeg",
+        ffprobe_executable = t?.getString("media.ffprobe_executable") ?: "./tools/ffmpeg/bin/ffprobe",
+        max_concurrent_streams = t.intOr("media.max_concurrent_streams", 2).coerceIn(1, 8),
+        max_height = t.intOr("media.max_height", 480).coerceIn(144, 1080),
+        max_fps = t.intOr("media.max_fps", 15).coerceIn(5, 30),
+        ffmpeg_threads = t.intOr("media.ffmpeg_threads", 1).coerceIn(1, 4),
+        mjpeg_quality = t.intOr("media.mjpeg_quality", 7).coerceIn(2, 20),
+        idle_stop_seconds = t.intOr("media.idle_stop_seconds", 10).coerceIn(2, 120),
     ),
 )
 

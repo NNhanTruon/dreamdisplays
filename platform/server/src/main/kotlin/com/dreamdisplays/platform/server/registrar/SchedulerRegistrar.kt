@@ -2,6 +2,7 @@ package com.dreamdisplays.platform.server.registrar
 
 import com.dreamdisplays.platform.server.PaperServer
 import com.dreamdisplays.platform.server.managers.DisplayManager
+import com.dreamdisplays.platform.server.media.ServerMediaManager
 import com.dreamdisplays.platform.server.meta.Updater
 import com.dreamdisplays.platform.server.playback.FullscreenBroadcastManager
 import com.dreamdisplays.platform.server.playback.TimelineManager
@@ -37,6 +38,7 @@ object SchedulerRegistrar {
             WatchPartyManager.tick()
             FullscreenBroadcastManager.tick()
             ProxyBridge.tick()
+            ServerMediaManager.tick()
         }
         val settings = PaperServer.config.settings
         if (settings.updatesEnabled) {

@@ -12,6 +12,7 @@ import com.dreamdisplays.platform.server.VanillaServerState
 import com.dreamdisplays.platform.server.datatypes.display.PaperDisplayData
 import com.dreamdisplays.platform.server.datatypes.display.VanillaDisplayData
 import com.dreamdisplays.platform.server.managers.DisplayManager
+import com.dreamdisplays.platform.server.media.ServerMediaManager
 import com.dreamdisplays.platform.server.meta.Scheduler.runAsync
 import com.dreamdisplays.platform.server.meta.ServerCoroutines
 import com.dreamdisplays.platform.server.playback.PlaybackContexts
@@ -92,7 +93,9 @@ class VideoCommand : SubCommand {
 
         runAsync { PaperServer.getInstance().storage.saveDisplay(data) }
         DisplayManager.broadcastUpdate(data)
-        TimelineManager.onVideoChanged(data)
+        val serverDecoded = ServerMediaManager.shouldDecodeOnServer(requestedUrl)
+        TimelineManager.onVideoChanged(data, holdStart = !serverDecoded)
+        ServerMediaManager.onVideoChanged(data)
         ServerApiHost.current?.urlChanged(data)
 
         ServerMessage.SETTED_URL.sendTo(player)

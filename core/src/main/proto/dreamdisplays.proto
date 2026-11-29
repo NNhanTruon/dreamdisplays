@@ -66,6 +66,8 @@ message ClientHello {
   optional string lavUnavailableReason = 26;
   // WARNING: a default value decoded when value is missing
   optional int32 timeZoneOffsetMinutes = 27;
+  // WARNING: a default value decoded when value is missing
+  optional bool supportsServerStream = 28;
 }
 
 // serial name 'com.dreamdisplays.core.protocol.common.packets.ServerHello'
@@ -138,6 +140,8 @@ message DisplayInfo {
   optional bool conforming = 24;
   // WARNING: a default value decoded when value is missing
   map<string, bytes> customData = 25;
+  // WARNING: a default value decoded when value is missing
+  optional bool serverDecoded = 26;
 }
 
 // serial name 'com.dreamdisplays.core.protocol.common.packets.DisplayDelete'
@@ -352,6 +356,68 @@ message RemotePlaybackToggle {
   optional Uuid id = 1;
   // WARNING: a default value decoded when value is missing
   optional bool paused = 2;
+}
+
+// serial name 'com.dreamdisplays.core.protocol.common.packets.ServerStreamStart'
+message ServerStreamStart {
+  // WARNING: a default value decoded when value is missing
+  optional Uuid id = 1;
+  // WARNING: a default value decoded when value is missing
+  optional int64 sessionId = 2;
+  // WARNING: a default value decoded when value is missing
+  optional int32 width = 3;
+  // WARNING: a default value decoded when value is missing
+  optional int32 height = 4;
+  // WARNING: a default value decoded when value is missing
+  optional int32 fps = 5;
+  // WARNING: a default value decoded when value is missing
+  optional int32 sampleRate = 6;
+  // WARNING: a default value decoded when value is missing
+  optional int32 channels = 7;
+  // WARNING: a default value decoded when value is missing
+  optional int64 durationMs = 8;
+  // WARNING: a default value decoded when value is missing
+  optional bool isLive = 9;
+  // WARNING: a default value decoded when value is missing
+  optional string title = 10;
+}
+
+// serial name 'com.dreamdisplays.core.protocol.common.packets.ServerVideoFrame'
+message ServerVideoFrame {
+  // WARNING: a default value decoded when value is missing
+  optional Uuid id = 1;
+  // WARNING: a default value decoded when value is missing
+  optional int64 sessionId = 2;
+  // WARNING: a default value decoded when value is missing
+  optional int64 timestampMs = 3;
+  // WARNING: a default value decoded when value is missing
+  optional int32 width = 4;
+  // WARNING: a default value decoded when value is missing
+  optional int32 height = 5;
+  // WARNING: a default value decoded when value is missing
+  optional bytes frameData = 6;
+}
+
+// serial name 'com.dreamdisplays.core.protocol.common.packets.ServerAudioChunk'
+message ServerAudioChunk {
+  // WARNING: a default value decoded when value is missing
+  optional Uuid id = 1;
+  // WARNING: a default value decoded when value is missing
+  optional int64 sessionId = 2;
+  // WARNING: a default value decoded when value is missing
+  optional int64 timestampMs = 3;
+  // WARNING: a default value decoded when value is missing
+  optional bytes audioData = 4;
+}
+
+// serial name 'com.dreamdisplays.core.protocol.common.packets.ServerStreamStop'
+message ServerStreamStop {
+  // WARNING: a default value decoded when value is missing
+  optional Uuid id = 1;
+  // WARNING: a default value decoded when value is missing
+  optional int64 sessionId = 2;
+  // WARNING: a default value decoded when value is missing
+  optional string reason = 3;
 }
 
 message Uuid {

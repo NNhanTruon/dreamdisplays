@@ -12,6 +12,25 @@ enabled = false
 # Seconds between clock-offset probes to the proxy
 clock_sync_interval = 5
 
+[media]
+# Server-side decoding via portable FFmpeg:
+# "server_youtube" = decode YouTube on hosting (default)
+# "server_all"     = decode all video URLs on hosting
+# "client"         = legacy client-side decoding
+decoding_mode = "server_youtube"
+
+# Portable FFmpeg / FFprobe executables (relative to server root or absolute)
+ffmpeg_executable = "./tools/ffmpeg/bin/ffmpeg"
+ffprobe_executable = "./tools/ffmpeg/bin/ffprobe"
+
+# Hosting 4GB RAM / 2 vCPU optimization limits
+max_concurrent_streams = 2
+max_height = 480
+max_fps = 15
+ffmpeg_threads = 1
+mjpeg_quality = 7
+idle_stop_seconds = 10
+
 [display]
 # Selection tool and base block
 # Slabs and stairs of base block are selectable too

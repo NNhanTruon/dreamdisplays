@@ -8,6 +8,7 @@ import com.dreamdisplays.core.protocol.common.packets.DisplayDelete
 import com.dreamdisplays.core.protocol.common.packets.DisplayInfo
 import com.dreamdisplays.core.protocol.common.packets.SetDisplaysEnabled
 import com.dreamdisplays.platform.server.managers.PlayerManager
+import com.dreamdisplays.platform.server.media.ServerMediaManager
 import io.github.arnodoelinger.platformweaver.PaperOnly
 import org.bukkit.block.BlockFace
 import org.bukkit.entity.Player
@@ -96,9 +97,13 @@ object PacketUtil {
             depth = depth.coerceAtLeast(1), conforming = conforming,
             customData = customData,
         )
-        if (access == DisplayAccess.REGION && isRegionMember != null) {
+        val needsPerPlayer = (access == DisplayAccess.REGION && isRegionMember != null) ||
+            ServerMediaManager.shouldDecodeOnServer(url)
+        if (needsPerPlayer) {
             recipients.forEach { player ->
-                PaperV2Networking.send([player], info.copy(viewerInRegion = isRegionMember(player)))
+                val viewerInReg = if (access == DisplayAccess.REGION && isRegionMember != null) isRegionMember(player) else false
+                val srvDecoded = ServerMediaManager.isServerDecodedForPlayer(player.uniqueId, url)
+                PaperV2Networking.send([player], info.copy(viewerInRegion = viewerInReg, serverDecoded = srvDecoded))
             }
         } else {
             PaperV2Networking.send(recipients, info)

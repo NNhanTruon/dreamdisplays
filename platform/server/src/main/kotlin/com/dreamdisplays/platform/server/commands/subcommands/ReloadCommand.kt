@@ -7,6 +7,7 @@ import com.dreamdisplays.platform.client.utils.literalText
 import com.dreamdisplays.platform.server.ModLoaderOnly
 import com.dreamdisplays.platform.server.PaperServer
 import com.dreamdisplays.platform.server.VanillaServerState
+import com.dreamdisplays.platform.server.media.ServerMediaManager
 import com.dreamdisplays.platform.server.utils.ServerMessage
 import com.dreamdisplays.platform.server.utils.sendTo
 import com.mojang.brigadier.context.CommandContext
@@ -28,6 +29,7 @@ class ReloadCommand : SubCommand {
     override fun execute(sender: CommandSender, args: Array<String?>) =
         runCatching { PaperServer.config.reload() }.fold(
             onSuccess = {
+                ServerMediaManager.reload()
                 ServerMessage.CONFIG_RELOADED.sendTo(sender)
                 ServerMessage.CONFIG_RELOAD_SUMMARY.sendTo(sender)
             },

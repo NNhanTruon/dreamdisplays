@@ -142,11 +142,23 @@ class DisplayTextureResource(private val uuid: UUID) {
      * [RenderType] sized for [blockWidth] x [blockHeight] blocks at [qualityHeight] pixels. Must be
      * called on the render thread.
      */
-    fun allocate(blockWidth: Int, blockHeight: Int, qualityHeight: Int) {
+    fun allocate(blockWidth: Int, blockHeight: Int, qualityHeight: Int, forceRgba: Boolean = false) {
         discardPending()
         prepareDimensions(blockWidth, blockHeight, qualityHeight)
         current?.release()
-        current = build(width, height)
+        current = build(width, height, forceRgba)
+    }
+
+    /** Allocates a fresh RGBA [DynamicTexture] at exact [pixelWidth] x [pixelHeight] dimensions. Render thread only. */
+    fun allocateExactRgba(pixelWidth: Int, pixelHeight: Int) {
+        val w = pixelWidth.toEvenDimension()
+        val h = pixelHeight.toEvenDimension()
+        if (current != null && current?.isYuv == false && width == w && height == h) return
+        discardPending()
+        width = w
+        height = h
+        current?.release()
+        current = buildRgba(w, h)
     }
 
     /** Stages a fresh allocation at the dimensions for [blockWidth] x [blockHeight] @ [qualityHeight] without touching the currently active allocation. */
@@ -188,9 +200,9 @@ class DisplayTextureResource(private val uuid: UUID) {
         Minecraft.getInstance().execute { if (p !== current) p.release() }
     }
 
-    private fun build(w: Int, h: Int): Allocation =
+    private fun build(w: Int, h: Int, forceRgba: Boolean = false): Allocation =
         //? if >=1.21.11 {
-        if (DisplayYuvRenderTypes.active) buildYuv(w, h) else buildRgba(w, h)
+        if (!forceRgba && DisplayYuvRenderTypes.active) buildYuv(w, h) else buildRgba(w, h)
     //?} else
     /*buildRgba(w, h)*/
 

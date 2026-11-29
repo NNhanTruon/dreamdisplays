@@ -105,15 +105,29 @@ object TimelineManager {
         }
     }
 
-    /** Resets the clock to 0 when the video changes (`SYNCED` / `BROADCAST` only), held paused for [START_HOLD_MS]. */
-    fun onVideoChanged(display: DisplayData) {
+    /** Resets the clock to 0 when the video changes (`SYNCED` / `BROADCAST` only), optionally held paused for [START_HOLD_MS]. */
+    fun onVideoChanged(display: DisplayData, holdStart: Boolean = true) {
         if (display.mode != PlaybackMode.SYNCED && display.mode != PlaybackMode.BROADCAST) return
         display.duration = null // Fresh video
         val now = transport.nowMs()
-        val fresh = Timeline.start(now, paused = true, loop = true)
+        val fresh = Timeline.start(now, paused = holdStart, loop = true)
         timelines[display.id] = fresh
-        startHolds[display.id] = now + START_HOLD_MS
+        if (holdStart) {
+            startHolds[display.id] = now + START_HOLD_MS
+        } else {
+            startHolds.remove(display.id)
+        }
         broadcast(display, fresh)
+    }
+
+    /** Updates timeline duration directly from a server-side media resolve without client-report throttling. */
+    fun onServerDurationResolved(display: DisplayData, durationMs: Long) {
+        if (display.mode != PlaybackMode.SYNCED && display.mode != PlaybackMode.BROADCAST) return
+        if (durationMs !in MIN_DURATION_MS..MAX_DURATION_MS) return
+        val current = timelines[display.id] ?: return
+        val updated = current.copy(durationMs = durationMs, loop = true)
+        timelines[display.id] = updated
+        broadcast(display, updated)
     }
 
     /**

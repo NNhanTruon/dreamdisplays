@@ -14,6 +14,7 @@ import com.dreamdisplays.platform.server.datatypes.display.PaperDisplayData
 import com.dreamdisplays.platform.server.datatypes.display.VanillaDisplayData
 import com.dreamdisplays.platform.server.datatypes.selection.PaperSelectionData
 import com.dreamdisplays.platform.server.datatypes.selection.VanillaSelectionData
+import com.dreamdisplays.platform.server.media.ServerMediaManager
 import com.dreamdisplays.platform.server.meta.Scheduler
 import com.dreamdisplays.platform.server.meta.Scheduler.runAsync
 import com.dreamdisplays.platform.server.meta.Scheduler.runSync
@@ -211,6 +212,7 @@ object DisplayManager {
             depth = display.depth, conforming = display.conforming,
             customData = display.customData.toMap(),
         )
+        ServerMediaManager.ensureViewersForDisplay(display, players)
     }
 
     /** Forgets what the proximity index knew about [display]: it is somewhere else now. */
@@ -284,6 +286,7 @@ object DisplayManager {
     fun delete(displayData: PaperDisplayData) {
         runAsync { getInstance().storage.deleteDisplay(displayData) }
         broadcastDelete(displayData)
+        ServerMediaManager.stopDisplay(displayData.id)
         TimelineManager.remove(displayData.id)
         WatchPartyManager.remove(displayData.id)
         FullscreenBroadcastManager.onDisplayRemoved(displayData.id)
