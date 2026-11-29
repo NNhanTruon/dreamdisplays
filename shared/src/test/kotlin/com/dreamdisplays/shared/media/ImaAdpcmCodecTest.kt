@@ -40,7 +40,7 @@ class ImaAdpcmCodecTest {
         }
         val meanErr = sumErr.toDouble() / frames
         assertTrue(meanErr < 350.0, "Mean ADPCM error too high: $meanErr")
-        assertTrue(maxErr < 4000, "Peak ADPCM error too high: $maxErr")
+        assertTrue(maxErr < 1500, "Peak ADPCM error too high: $maxErr")
     }
 
     @Test

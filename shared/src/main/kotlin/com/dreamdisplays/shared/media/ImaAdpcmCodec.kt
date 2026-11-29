@@ -36,8 +36,8 @@ object ImaAdpcmCodec {
 
         var predL = readS16LE(pcm, 0)
         var predR = readS16LE(pcm, 2)
-        var idxL = 0
-        var idxR = 0
+        var idxL = if (frameCount >= 2) initialIndex(kotlin.math.abs(readS16LE(pcm, 4) - predL)) else 0
+        var idxR = if (frameCount >= 2) initialIndex(kotlin.math.abs(readS16LE(pcm, 6) - predR)) else 0
 
         writeI32LE(out, 0, frameCount)
         writeS16LE(out, 4, predL)
@@ -140,6 +140,13 @@ object ImaAdpcmCodec {
         val pred = (if ((code and 8) != 0) prevPred - delta else prevPred + delta).coerceIn(-32768, 32767)
         val idx = (prevIndex + INDEX_TABLE[code and 0x0F]).coerceIn(0, STEP_TABLE.lastIndex)
         return pred to idx
+    }
+
+    private fun initialIndex(firstDelta: Int): Int {
+        for (i in STEP_TABLE.indices) {
+            if (STEP_TABLE[i] >= firstDelta) return i
+        }
+        return STEP_TABLE.lastIndex
     }
 
     private fun readS16LE(b: ByteArray, offset: Int): Int {
