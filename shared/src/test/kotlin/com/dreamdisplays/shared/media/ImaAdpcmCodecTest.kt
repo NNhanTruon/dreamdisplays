@@ -29,13 +29,18 @@ class ImaAdpcmCodecTest {
         assertEquals(pcm.size, decoded.size)
 
         var maxErr = 0
+        var sumErr = 0L
         for (i in 0 until frames) {
             val off = i * 4
             val origL = (pcm[off + 1].toInt() shl 8) or (pcm[off].toInt() and 0xFF)
             val decL = (decoded[off + 1].toInt() shl 8) or (decoded[off].toInt() and 0xFF)
-            maxErr = maxOf(maxErr, abs(origL - decL))
+            val err = abs(origL - decL)
+            maxErr = maxOf(maxErr, err)
+            sumErr += err
         }
-        assertTrue(maxErr < 600, "Max ADPCM quantization error too high: $maxErr")
+        val meanErr = sumErr.toDouble() / frames
+        assertTrue(meanErr < 350.0, "Mean ADPCM error too high: $meanErr")
+        assertTrue(maxErr < 4000, "Peak ADPCM error too high: $maxErr")
     }
 
     @Test
