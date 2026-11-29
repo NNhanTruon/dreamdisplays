@@ -37,8 +37,8 @@ jobs:
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v6.1.0
       - run: chmod +x ./gradlew
-      - name: Run shared, api, and core tests
-        run: ./gradlew :shared:test :api:test :core:test --no-daemon --parallel
+      - name: Run shared, api, core, and media:source tests
+        run: ./gradlew :shared:test :api:test :core:test :media:source:test --no-daemon --parallel
         env:
           GRADLE_OPTS: -Dorg.gradle.daemon=false -Xmx4G
 

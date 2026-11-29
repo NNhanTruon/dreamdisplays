@@ -1,5 +1,6 @@
 package com.dreamdisplays.platform.server.media
 
+import com.dreamdisplays.api.media.model.DreamMediaException
 import com.dreamdisplays.api.media.source.MediaMetadata
 import com.dreamdisplays.api.media.source.MediaSource
 import com.dreamdisplays.api.media.source.ResolvedMedia
@@ -11,7 +12,9 @@ import com.dreamdisplays.media.source.DefaultStreamSelector
 import com.dreamdisplays.media.source.youtube.NewPipeResolver
 import com.dreamdisplays.media.source.youtube.ResolverConfig
 import com.dreamdisplays.media.source.youtube.YtDlp
+import com.dreamdisplays.media.source.youtube.YtDlpResolver
 import com.dreamdisplays.media.source.youtube.binary.YtDlpBinary
+import com.dreamdisplays.media.source.youtube.binary.YtDlpJsRuntime
 import com.dreamdisplays.media.source.youtube.cookie.CookieSource
 import com.dreamdisplays.media.source.youtube.newpipe.NewPipeStreamExtraction
 import com.dreamdisplays.platform.server.PaperServer
@@ -23,14 +26,14 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
 /**
- * Reuses Dream Displays' `:media:source` resolver chain (`NewPipeResolver`, `YtDlpResolver`,
- * `DirectStreamResolver`, and platform extractors) on the Paper hosting server to obtain direct
+ * Reuses Dream Displays' `:media:source` resolver chain (`NewPipeResolver` -> `YtDlpResolver`, plus
+ * `DirectStreamResolver` and platform extractors) on the Paper hosting server to obtain direct
  * playable media stream URLs without downloading complete files.
  */
 @PaperOnly
 @NullMarked
 object ServerMediaResolver {
-    private val logger = LoggerFactory.getLogger(javaClass)
+    private val logger = LoggerFactory.getLogger("DreamDisplays")
     private val registry = DefaultMediaResolverRegistry().apply {
         DefaultMediaResolverProvider.resolvers().forEach(::register)
     }
@@ -68,7 +71,7 @@ object ServerMediaResolver {
                     Files.createDirectories(dst.parent)
                     Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING)
                 }.onFailure { e ->
-                    logger.warn("Failed to sync YouTube cookies file {}: {}", src, e.message)
+                    logger.warn("[DreamDisplays] Failed to sync YouTube cookies file {}: {}", src, e.message)
                 }
             }
         }
@@ -84,13 +87,14 @@ object ServerMediaResolver {
     fun resolve(rawUrl: String, lang: String, maxHeight: Int): ResolvedStreams {
         syncConfig()
         val source = MediaSource.from(rawUrl)
-        val resolved: ResolvedMedia = runCatching { registry.resolve(source) }.getOrElse { primaryErr ->
-            if (source is MediaSource.YouTube) {
-                resolveNewPipeFallback(rawUrl) ?: throw primaryErr
-            } else {
-                throw primaryErr
+        val resolved: ResolvedMedia = if (source is MediaSource.YouTube) {
+            resolveYouTubeSequentially(source, rawUrl)
+        } else {
+            registry.resolve(source).also {
+                logger.info("[DreamDisplays] Direct stream URL resolved.")
             }
         }
+
         val prefs = StreamPreferences(
             maxHeight = maxHeight,
             preferFps60 = false,
@@ -102,7 +106,7 @@ object ServerMediaResolver {
         val video: MediaStream = selected.videoStream
             ?: resolved.streams.firstOrNull { it.type.hasVideo }
             ?: resolved.streams.firstOrNull()
-            ?: error("No playable stream returned for $rawUrl")
+            ?: error("No playable stream returned")
 
         val audioUrl = selected.audioStream?.url?.takeIf { it.isNotBlank() && it != video.url }
             ?: if (video.type.hasAudio) video.url else null
@@ -118,7 +122,48 @@ object ServerMediaResolver {
         )
     }
 
-    private fun resolveNewPipeFallback(rawUrl: String): ResolvedMedia? {
+    private fun resolveYouTubeSequentially(source: MediaSource.YouTube, rawUrl: String): ResolvedMedia {
+        // Step 1: NewPipe fast path (with single-resolution fallback before invoking yt-dlp)
+        val viaNewPipe = runCatching { NewPipeResolver.resolve(source) }.getOrNull()
+            ?: resolveNewPipeUsable(rawUrl)
+        if (viaNewPipe != null) {
+            logger.info("[DreamDisplays] Direct stream URL resolved.")
+            return viaNewPipe
+        }
+
+        // Step 2: Explicit yt-dlp fallback
+        logger.info("[DreamDisplays] NewPipe resolution failed.")
+        logger.info("[DreamDisplays] Starting yt-dlp fallback.")
+
+        val cmd = runCatching { YtDlpBinary.resolveCommand() }.getOrElse { e ->
+            throw DreamMediaException.Unknown(
+                "yt-dlp executable unavailable: ${sanitizeError(e.message)}",
+                isFatal = true,
+            )
+        }
+        if (cmd.isEmpty()) {
+            throw DreamMediaException.Unknown("yt-dlp executable could not be detected.", isFatal = true)
+        }
+        logger.info("[DreamDisplays] yt-dlp executable detected.")
+
+        val ytVersion = YtDlpBinary.detectVersion() ?: "unknown"
+        logger.info("[DreamDisplays] yt-dlp version: {}", ytVersion)
+
+        val jsRuntime = YtDlpJsRuntime.describeActive()
+        logger.info("[DreamDisplays] JavaScript runtime: {}", jsRuntime)
+        if (jsRuntime == "unavailable") {
+            logger.warn("[DreamDisplays] JavaScript runtime (Deno) is unavailable; yt-dlp extraction may fail on YouTube.")
+        }
+
+        logger.info("[DreamDisplays] Extracting YouTube stream information.")
+        val viaYtDlp = runCatching { YtDlpResolver.resolve(source) }.getOrElse { e ->
+            throw classifyYtDlpFailure(e)
+        }
+        logger.info("[DreamDisplays] Direct stream URL resolved.")
+        return viaYtDlp
+    }
+
+    private fun resolveNewPipeUsable(rawUrl: String): ResolvedMedia? {
         NewPipeResolver.ensureInitialized()
         val np = NewPipeStreamExtraction.extract(rawUrl) ?: return null
         val all = np.streams
@@ -140,5 +185,48 @@ object ServerMediaResolver {
             isSeekable = np.isSeekable,
             subtitles = np.subtitles,
         )
+    }
+
+    private fun classifyYtDlpFailure(e: Throwable): DreamMediaException {
+        val raw = sanitizeError(e.message)
+        val lower = raw.lowercase()
+        return when {
+            lower.contains("not a bot") || lower.contains("sign in to confirm") ||
+                lower.contains("login_required") || lower.contains("--cookies") ->
+                DreamMediaException.Unknown(
+                    "YouTube authentication required (bot check on hosting IP). Upload Netscape cookies to plugins/DreamDisplays/cookies.txt or set media.youtube_proxy in config.toml.",
+                    isFatal = true,
+                )
+
+            lower.contains("video unavailable") || lower.contains("private video") ||
+                lower.contains("members-only") || lower.contains("unsupported url") ||
+                lower.contains("no playable streams") || lower.contains("requested format is not available") ->
+                DreamMediaException.Unknown(
+                    "Unsupported format or unavailable YouTube video: $raw",
+                    isFatal = true,
+                )
+
+            lower.contains("timed out") || lower.contains("connection") ||
+                lower.contains("unknownhost") || lower.contains("http error 429") ||
+                lower.contains("http error 5") || lower.contains("network") ->
+                DreamMediaException.Unknown(
+                    "Network error while extracting YouTube stream via yt-dlp: $raw",
+                    isFatal = false,
+                )
+
+            else ->
+                DreamMediaException.Unknown(
+                    "YouTube metadata/stream extraction failed in yt-dlp: $raw",
+                    isFatal = false,
+                )
+        }
+    }
+
+    private fun sanitizeError(msg: String?): String {
+        if (msg.isNullOrBlank()) return "unknown error"
+        return msg
+            .replace(Regex("https?://[^\\s\"']*googlevideo\\.com[^\\s\"']*"), "[redacted-stream-url]")
+            .replace(Regex("(Authorization|Cookie):\\s*[^\\r\\n]+", RegexOption.IGNORE_CASE), "$1: [redacted]")
+            .take(260)
     }
 }

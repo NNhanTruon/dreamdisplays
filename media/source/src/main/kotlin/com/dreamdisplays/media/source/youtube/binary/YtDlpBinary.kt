@@ -51,7 +51,40 @@ object YtDlpBinary {
     @Volatile
     private var resolvedCommand: List<String>? = null
 
+    @Volatile
+    private var cachedVersion: String? = null
+
     private val zipappUpdateChecked = atomic(false)
+
+    /** Returns the `yt-dlp --version` string (cached after first successful probe), or null if unavailable. */
+    fun detectVersion(): String? {
+        cachedVersion?.let { return it }
+        return runCatching {
+            val cmd = resolveCommand() + "--version"
+            val pb = ProcessBuilder(cmd).redirectErrorStream(true)
+            if (!OsInfo.isWindows) {
+                runCatching {
+                    val tmpDir = Path.of("dreamdisplays", "tmp").toAbsolutePath()
+                    Files.createDirectories(tmpDir)
+                    pb.environment()["TMPDIR"] = tmpDir.toString()
+                }
+            }
+            val p = pb.start()
+            runCatching { p.outputStream.close() }
+            val sink = StringBuilder()
+            val reader = Processes.collector(p.inputStream, sink, "YtDlp-version").also { it.start() }
+            if (!p.waitFor(20, TimeUnit.SECONDS)) {
+                Processes.destroyTree(p)
+                return null
+            }
+            reader.join(2_000)
+            if (p.exitValue() == 0) {
+                sink.toString().lineSequence().firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.also {
+                    cachedVersion = it
+                }
+            } else null
+        }.getOrNull()
+    }
 
     /**
      * Returns the path to a usable `yt-dlp` binary, checking the `dreamdisplays.ytdlp` override, well-known system paths,
@@ -239,6 +272,13 @@ object YtDlpBinary {
             if (f.isAbsolute || File.separator in path) return f.isFile && f.canExecute()
             val pb = ProcessBuilder(path, "--version")
             pb.redirectErrorStream(true)
+            if (!OsInfo.isWindows) {
+                runCatching {
+                    val tmpDir = Path.of("dreamdisplays", "tmp").toAbsolutePath()
+                    Files.createDirectories(tmpDir)
+                    pb.environment()["TMPDIR"] = tmpDir.toString()
+                }
+            }
             val p = pb.start()
             runCatching { p.outputStream.close() }
             Processes.drainAsync(p.inputStream)

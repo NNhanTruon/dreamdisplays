@@ -46,6 +46,9 @@ class YtCookieManager {
     fun disabledByConfig(): Boolean =
         ResolverConfig.ytdlpCookieSource.isDisabled
 
+    /** True when a materialized `cookies.txt` file exists on disk for headless `yt-dlp` auth. */
+    fun hasCookieFile(): Boolean = Files.isRegularFile(cookieFile)
+
     /** Resolves the browser and exports the header in the background to cut first-fetch latency. */
     fun prewarm() {
         resolveBrowser()

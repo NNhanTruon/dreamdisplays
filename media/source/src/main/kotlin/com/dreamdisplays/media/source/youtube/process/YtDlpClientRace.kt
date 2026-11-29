@@ -30,6 +30,9 @@ import kotlin.time.Duration.Companion.seconds
 class YtDlpClientRace(private val cookies: YtCookieManager) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
+    @Volatile
+    var lastError: String? = null; private set
+
     companion object {
         /** Per-invocation `yt-dlp` wait (keep short to surface failures fast). */
         const val FETCH_TIMEOUT_SECONDS: Long = 25L
@@ -39,13 +42,14 @@ class YtDlpClientRace(private val cookies: YtCookieManager) {
     }
 
     /**
-     * Resolves [videoUrl] via `yt-dlp`. Tries [PRIMARY_CLIENT] alone first (one request, fast, the only client that
-     * isn't PO-token gated), then races [FALLBACK_CLIENTS] in parallel if that fails. [onProcess] receives every
+     * Resolves [videoUrl] via `yt-dlp`. Tries cookie-backed default client when cookies exist, then
+     * [PRIMARY_CLIENT] alone, then races [FALLBACK_CLIENTS] in parallel. [onProcess] receives every
      * spawned subprocess so the caller can kill stragglers once it no longer needs this branch.
      */
     suspend fun resolve(videoUrl: String, onProcess: (Process) -> Unit): List<YtStream>? {
-        if (!cookies.disabledByConfig()) {
-            return runCatchingClient(videoUrl, null, onProcess)?.takeIf { YtStreams.usable(it) }
+        lastError = null
+        if (cookies.hasCookieFile() || !cookies.disabledByConfig()) {
+            runCatchingClient(videoUrl, null, onProcess)?.takeIf { YtStreams.usable(it) }?.let { return it }
         }
         runCatchingClient(videoUrl, PRIMARY_CLIENT, onProcess)?.takeIf { YtStreams.usable(it) }?.let { return it }
         return raceParallel(videoUrl, FALLBACK_CLIENTS, onProcess)
@@ -55,7 +59,9 @@ class YtDlpClientRace(private val cookies: YtCookieManager) {
         runCatching {
             runClientFetch(videoUrl, client, onProcess)
         }.onFailure { e ->
-            logger.debug("yt-dlp client {} failed for {}: {}.", client ?: "cookies", videoUrl, e.message?.take(200))
+            val msg = e.message?.trim().orEmpty()
+            if (msg.isNotEmpty()) lastError = msg
+            logger.debug("yt-dlp client {} failed for {}: {}.", client ?: "cookies", videoUrl, msg.take(200))
         }.getOrNull()
 
     private suspend fun raceParallel(
@@ -85,11 +91,13 @@ class YtDlpClientRace(private val cookies: YtCookieManager) {
                             }
                         }.onFailure { e ->
                             if (e is CancellationException) throw e
+                            val msg = e.message?.trim().orEmpty()
+                            if (msg.isNotEmpty()) lastError = msg
                             logger.debug(
                                 "yt-dlp client {} failed for {}: {}",
                                 client ?: "cookies",
                                 videoUrl,
-                                e.message?.take(200)
+                                msg.take(200)
                             )
                         }.also { result ->
                             if (result.exceptionOrNull() is CancellationException) return@launch

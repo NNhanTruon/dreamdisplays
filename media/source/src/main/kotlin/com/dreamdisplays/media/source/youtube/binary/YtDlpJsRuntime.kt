@@ -28,12 +28,30 @@ object YtDlpJsRuntime {
             }
         }
         if (args.isNotEmpty() || !setting.equals("auto", ignoreCase = true)) return args
-        val deno = DenoBinary.pathOrStartDownload() ?: return []
+        var deno = DenoBinary.pathOrStartDownload()
+        if (deno == null) {
+            // Wait briefly for in-flight Deno download on first server invocation so yt-dlp doesn't run without JS runtime.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+            while (deno == null && System.nanoTime() < deadline) {
+                runCatching { Thread.sleep(250) }.onFailure { break }
+                deno = DenoBinary.pathOrStartDownload()
+            }
+        }
+        if (deno == null) {
+            logger.warn("JavaScript runtime (Deno) is unavailable; YouTube extraction may fail.")
+            return []
+        }
         if (!announcedDownloaded) {
             announcedDownloaded = true
             logger.info("yt-dlp JavaScript runtime: downloaded deno ({}).", deno)
         }
         return runtimeArgs("deno", deno)
+    }
+
+    /** Returns a human-readable summary of the active JavaScript runtime (e.g. `deno (/path)` or `unavailable`). */
+    fun describeActive(): String {
+        val a = args()
+        return if (a.size >= 2) a[1] else "unavailable"
     }
 
     private fun runtimeArgs(name: String, path: String): List<String> = ["--js-runtimes", "$name:$path"]

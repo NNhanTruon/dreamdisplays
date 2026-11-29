@@ -173,7 +173,7 @@ object YtDlp {
             }
 
             viaYtDlp.isNotEmpty() -> viaYtDlp
-            else -> throw IOException("All yt-dlp clients failed for $videoUrl.")
+            else -> throw IOException("yt-dlp failed for $videoUrl: ${clientRace.lastError ?: "all yt-dlp clients failed"}")
         }
     }
 }

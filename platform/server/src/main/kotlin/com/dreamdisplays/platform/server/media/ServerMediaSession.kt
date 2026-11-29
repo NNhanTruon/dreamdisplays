@@ -1,5 +1,6 @@
 package com.dreamdisplays.platform.server.media
 
+import com.dreamdisplays.api.media.model.DreamMediaException
 import com.dreamdisplays.core.protocol.common.PacketRegistry
 import com.dreamdisplays.core.protocol.common.packets.DreamPacket
 import com.dreamdisplays.core.protocol.common.packets.ServerAudioChunk
@@ -249,10 +250,19 @@ class ServerMediaSession(
                 cachedStreams = it
             }
         }.getOrElse { e ->
-            logger.warn("ServerMediaResolver failed for {} ({}): {}", displayId, url, e.message)
+            val cleanErr = sanitizeLogError(e.message)
+            logger.warn("[DreamDisplays] Media resolution failed for {}: {}", displayId, cleanErr)
             if (runGeneration.get() == gen && !closed.get()) {
+                if (e is DreamMediaException && !e.isFatal && reconnectAttempt < MAX_RECONNECTS) {
+                    Thread.sleep(750L * (reconnectAttempt + 1))
+                    if (runGeneration.get() == gen && !closed.get() && !paused) {
+                        cachedStreams = null
+                        runSessionLoop(gen, startPosMs, forceReResolve = true, reconnectAttempt = reconnectAttempt + 1)
+                        return
+                    }
+                }
                 active.set(false)
-                broadcastStop("Failed to resolve stream: ${e.message ?: "unknown error"}")
+                broadcastStop(cleanErr)
             }
             return
         }
@@ -293,6 +303,7 @@ class ServerMediaSession(
             )
         )
 
+        logger.info("[DreamDisplays] Starting server-side FFmpeg.")
         val videoCmd = buildVideoCommand(ffmpeg, streams.videoUrl, targetW, targetH, fps, seekMs, mediaCfg)
         val vProc = runCatching { ProcessBuilder(videoCmd).start() }.getOrElse { e ->
             logger.warn("Failed to start FFmpeg video for {}: {}", displayId, e.message)
@@ -345,8 +356,8 @@ class ServerMediaSession(
 
         if (!exitClean && !nearEnd && reconnectAttempt < MAX_RECONNECTS) {
             logger.info(
-                "Stream {} dropped at {} ms (stderr={}); refreshing URL & reconnecting ({}/{})",
-                displayId, posNow, vStderr.toString().trim().take(160), reconnectAttempt + 1, MAX_RECONNECTS,
+                "[DreamDisplays] Stream {} dropped at {} ms ({}); refreshing URL & reconnecting ({}/{})",
+                displayId, posNow, sanitizeLogError(vStderr.toString().trim()).take(140), reconnectAttempt + 1, MAX_RECONNECTS,
             )
             Thread.sleep(500L * (reconnectAttempt + 1))
             if (closed.get() || runGeneration.get() != gen || paused) return
@@ -445,6 +456,9 @@ class ServerMediaSession(
                         frameData = jpeg,
                     )
                     latestFrame = packet
+                    if (frameIndex == 0L) {
+                        logger.info("[DreamDisplays] Video decoding initialized.")
+                    }
                     framesEmittedCount.incrementAndGet()
                     broadcastToViewers(packet)
                     frameIndex++
@@ -598,6 +612,14 @@ class ServerMediaSession(
     private fun sendBytes(plugin: PaperServer, player: Player, bytes: ByteArray) {
         if (!player.isOnline) return
         runCatching { player.sendPluginMessage(plugin, V2_CHANNEL, bytes) }
+    }
+
+    private fun sanitizeLogError(msg: String?): String {
+        if (msg.isNullOrBlank()) return "unknown error"
+        return msg
+            .replace(Regex("https?://[^\\s\"']*googlevideo\\.com[^\\s\"']*"), "[redacted-stream-url]")
+            .replace(Regex("(Authorization|Cookie):\\s*[^\\r\\n]+", RegexOption.IGNORE_CASE), "$1: [redacted]")
+            .take(240)
     }
 
     private fun parseJpegDimensions(jpeg: ByteArray): Pair<Int, Int>? {
